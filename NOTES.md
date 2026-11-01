@@ -9,3 +9,6 @@
 
 ## Step 3 — Chunking
 - Chunk along the document's own structure (§, then Absatz only if too long): each chunk = one self-contained rule with a citable address; size limits come from the embedding model.
+
+## Step 4 — Embeddings
+- Embeddings capture topic, not logic or identifiers: "darf"/"darf nicht" and "§ 626"/"§ 623" look near-identical → retrieval finds candidates, the LLM must read them, and exact lookups need keyword search.

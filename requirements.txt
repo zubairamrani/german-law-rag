@@ -2,3 +2,7 @@ django>=5.1,<6
 psycopg[binary]>=3.2
 pgvector>=0.3
 python-dotenv>=1.0
+# Install torch first, matching the machine (see https://pytorch.org/get-started/locally/):
+#   CPU:         pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   NVIDIA GPU:  pip install torch --index-url https://download.pytorch.org/whl/cu128
+sentence-transformers>=5

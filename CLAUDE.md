@@ -80,12 +80,26 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   `content` = pure legal text; section/title stay in fields (compose at embed time).
   Known limits: ~130 chunks > 1500 chars (single huge Absatz/Anlage), some tiny
   Absatz chunks ("§ 555a Absatz 3 gilt entsprechend.").
+- [x] Step 4 — Embeddings. Experiment `backend/experiments/similarity.py`: e5-base vs
+  bge-m3 — both rate negation ("darf"/"darf nicht") and "§ 626"/"§ 623" as near
+  identical; bge-m3 separates related/unrelated ~2x better. Decision: **BAAI/bge-m3**
+  (1024 dims, 8192 tokens → long chunks not truncated, no query/passage prefixes),
+  CPU-only torch. `laws/embeddings.py` holds model name, dim, `chunk_text()`
+  (header "BGB § 626 Abs. 2 <title>\n" + content) and `embed()` (normalized) —
+  reuse it for queries in step 5. `Chunk.embedding = VectorField(1024, null=True)`.
+  Command `embed_chunks [slugs] [--all]` embeds chunks without a vector, sorted by
+  length, saved in groups of 256. No vector index yet (step 5).
+  Note: `chunk_laws` deletes + recreates chunks → re-run `embed_chunks` after it.
 
 ## How to run
 - `docker compose up -d`
 - `.venv/bin/python backend/manage.py migrate`
 - `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py chunk_laws` (optionally pass slugs)
+- `.venv/bin/python backend/manage.py embed_chunks` (~45 min on CPU for all)
+- Fresh machine: DB data and `.env` are not in git → copy `.env.example` to `.env`,
+  install torch for the machine (see requirements.txt), then run fetch_laws →
+  chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 3 done — waiting for go to start Step 4
+Step 4 done — waiting for go to start Step 5

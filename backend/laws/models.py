@@ -1,4 +1,7 @@
 from django.db import models
+from pgvector.django import VectorField
+
+from .embeddings import EMBEDDING_DIM
 
 
 class Law(models.Model):
@@ -25,6 +28,7 @@ class Chunk(models.Model):
     absatz = models.CharField(max_length=10, blank=True)  # e.g. "2" or "1a"; empty = whole §
     content = models.TextField()
     pos = models.PositiveIntegerField()  # order within the law
+    embedding = VectorField(dimensions=EMBEDDING_DIM, null=True)  # null until embed_chunks ran
 
     class Meta:
         ordering = ["law", "pos"]
