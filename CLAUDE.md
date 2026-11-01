@@ -1,0 +1,82 @@
+# Project: Legal RAG prototype (learning project)
+
+## Goal
+I'm preparing for a job interview for a role building AI tools for lawyers at a law firm.
+I'm building a small RAG prototype to learn how RAG works. I have little prior RAG
+knowledge. LEARNING is the main goal, a working app is secondary.
+
+## About me
+Fullstack dev, 5+ years. Comfortable with Python/Django, React/TypeScript, PostgreSQL,
+Docker. New to: embeddings, vector search, RAG, LLM APIs.
+
+## What we're building
+- Data: ~20-50 German laws from gesetze-im-internet.de (public texts only)
+- Backend: Django + PostgreSQL with pgvector
+- Embeddings: a multilingual model run locally via sentence-transformers
+  (e.g. intfloat/multilingual-e5-base or BAAI/bge-m3)
+- Retrieval: vector search + Postgres full-text search, merged (hybrid)
+- Generation: LLM API call that answers ONLY from retrieved chunks, with citations,
+  and says "I don't know" when the sources don't contain the answer
+- Frontend: simple React UI showing the answer + clickable sources
+- Evaluation: a small script with ~10 test questions measuring retrieval hits
+- No LangChain / LlamaIndex. Plain Python so I understand every step.
+
+## How we work (important)
+1. We go ONE step at a time from the plan below. Never start the next step
+   until I say so.
+2. At the start of each step: explain in a few sentences what this step does,
+   why it matters in RAG, and what decisions are involved.
+3. Two kinds of steps:
+   - [BOILERPLATE]: you may write the code. Keep it minimal and briefly explain
+     what you created.
+   - [CORE]: do NOT write the implementation. Explain the concept, point me to
+     the relevant library functions/docs, and let me write it. When I'm done,
+     review my code: what's wrong, what could be better, and why. Give hints
+     before giving answers. Only show a full solution if I explicitly ask.
+4. If I ask "why", answer the concept, not just the code.
+5. At the end of each step, give me 1-2 questions I should be able to answer
+   now (interview-style), and suggest one line for my NOTES.md learning log.
+   When I ask for the answer to an interview question, also append a very short
+   Q/A version of it to NOTES.md under the current step.
+6. Keep explanations short and direct. No filler.
+7. At the end of each step, commit everything for that step to git
+   (one commit per step, message "Step N: ...").
+
+## Plan
+1. [BOILERPLATE] Docker Compose with Postgres + pgvector, Django project skeleton,
+   env setup
+2. [BOILERPLATE] Script to download a handful of laws and store raw text
+3. [CORE] Chunking: split laws by structure (§ / Absatz) and store chunks with
+   metadata (law, §, title)
+4. [CORE] Embeddings: embed chunks, store vectors in pgvector. First, a tiny
+   experiment comparing similarity between a few sentences.
+5. [CORE] Vector search: retrieve top-k chunks for a question
+6. [CORE] Keyword search with Postgres full-text, then merge with vector results
+   (hybrid). Show me a case where vector-only fails (e.g. "§ 626 BGB").
+7. [CORE] Prompt + LLM call: answer only from sources, with citations,
+   "I don't know" behavior
+8. [BOILERPLATE] Django API endpoint + React UI with clickable sources
+9. [CORE] Evaluation script: 10 test questions, measure retrieval hit rate,
+   then try one improvement and compare
+10. [CORE] Access control: tag chunks with a "matter" and filter at retrieval time
+
+## Progress
+- [x] Step 1 — Infra. `docker-compose.yml` (pgvector/pgvector:pg16, host port **5433**
+  because a local Postgres uses 5432), `.env`/`.env.example`, `requirements.txt`,
+  venv in `.venv/`. Django project in `backend/` (`config/` settings read `.env`
+  from repo root; app `laws`). Migration `laws/0001_enable_pgvector` runs
+  `CREATE EXTENSION vector` (pgvector 0.8). Decision: DB in Docker, Django local.
+- [x] Step 2 — Download. Model `laws.Law` (slug, abbreviation, title, source_url,
+  raw_xml). Command `fetch_laws [slugs...]` downloads `/<slug>/xml.zip`, reads
+  the XML in memory, upserts by slug. 15 laws loaded (BGB, HGB, GG, StGB, ZPO,
+  KSchG, BetrVG, AGG, TzBfG, BUrlG, ArbZG, GmbHG, BDSG, UWG, UrhG). Decision:
+  store raw XML (not plain text) because its <norm>/<enbez>/<titel>/<P> tags
+  give us § and Absatz structure for chunking.
+
+## How to run
+- `docker compose up -d`
+- `.venv/bin/python backend/manage.py migrate`
+- `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
+
+## Current step
+Step 2 done — waiting for go to start Step 3

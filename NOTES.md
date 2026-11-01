@@ -1,0 +1,8 @@
+# Learning log
+
+## Step 1 — Infrastructure
+- pgvector = a vector column type + nearest-neighbour search inside Postgres, so vectors, text, metadata and filters live in one DB/one query.
+- Q: Why pgvector over a dedicated vector DB? A: Vectors live next to text/metadata/permissions → one SQL query for similarity + filters + full-text, exact access-control filtering, no sync between two systems, one less service. Switch only at ~100M+ vectors or very high QPS, when measurements show Postgres is the bottleneck.
+
+## Step 2 — Ingestion
+- Keep source data in its most structured form (XML, not flattened text): structure lost at ingestion can't be recovered at chunking time.
