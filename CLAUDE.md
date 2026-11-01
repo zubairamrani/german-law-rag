@@ -72,11 +72,20 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   KSchG, BetrVG, AGG, TzBfG, BUrlG, ArbZG, GmbHG, BDSG, UWG, UrhG). Decision:
   store raw XML (not plain text) because its <norm>/<enbez>/<titel>/<P> tags
   give us § and Absatz structure for chunking.
+- [x] Step 3 — Chunking. Model `laws.Chunk` (law FK, section, title, absatz, content,
+  pos; unique (law, pos)). Command `chunk_laws [slugs...]`: one chunk per §
+  (`<norm>` with `<enbez>`); if > 1500 chars, one chunk per Absatz (`<P>`, label
+  via regex `^\((\d+[a-z]?)\)`). Skips headings without enbez, Inhaltsübersicht,
+  Eingangsformel, repealed norms/Absätze. ~8,260 chunks, median 430 chars.
+  `content` = pure legal text; section/title stay in fields (compose at embed time).
+  Known limits: ~130 chunks > 1500 chars (single huge Absatz/Anlage), some tiny
+  Absatz chunks ("§ 555a Absatz 3 gilt entsprechend.").
 
 ## How to run
 - `docker compose up -d`
 - `.venv/bin/python backend/manage.py migrate`
 - `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
+- `.venv/bin/python backend/manage.py chunk_laws` (optionally pass slugs)
 
 ## Current step
-Step 2 done — waiting for go to start Step 3
+Step 3 done — waiting for go to start Step 4

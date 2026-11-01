@@ -6,3 +6,6 @@
 
 ## Step 2 — Ingestion
 - Keep source data in its most structured form (XML, not flattened text): structure lost at ingestion can't be recovered at chunking time.
+
+## Step 3 — Chunking
+- Chunk along the document's own structure (§, then Absatz only if too long): each chunk = one self-contained rule with a citable address; size limits come from the embedding model.
