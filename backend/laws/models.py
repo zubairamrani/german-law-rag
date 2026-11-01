@@ -1,5 +1,5 @@
 from django.db import models
-from pgvector.django import VectorField
+from pgvector.django import HnswIndex, VectorField
 
 from .embeddings import EMBEDDING_DIM
 
@@ -16,7 +16,6 @@ class Law(models.Model):
 
     def __str__(self):
         return self.abbreviation
-    chunks = None
 
 
 class Chunk(models.Model):
@@ -34,6 +33,17 @@ class Chunk(models.Model):
         ordering = ["law", "pos"]
         constraints = [
             models.UniqueConstraint(fields=["law", "pos"], name="unique_chunk_pos_per_law"),
+        ]
+        indexes = [
+            # Approximate nearest-neighbour index; opclass must match the query operator
+            # (vector_cosine_ops <-> CosineDistance / <=>), else Postgres ignores it.
+            HnswIndex(
+                name="chunk_embedding_hnsw",
+                fields=["embedding"],
+                m=16,
+                ef_construction=64,
+                opclasses=["vector_cosine_ops"],
+            ),
         ]
 
     def __str__(self):

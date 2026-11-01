@@ -90,6 +90,15 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   Command `embed_chunks [slugs] [--all]` embeds chunks without a vector, sorted by
   length, saved in groups of 256. No vector index yet (step 5).
   Note: `chunk_laws` deletes + recreates chunks → re-run `embed_chunks` after it.
+  Re-embedded on Win11 (AMD GPU → no CUDA, CPU torch) with `--batch-size 4` to avoid
+  the RAM spike on the longest chunks (likely cause of the Ubuntu crash).
+- [x] Step 5 — Vector search. `laws/search.py: vector_search(question, k=5)` embeds the
+  question via `embed()`, annotates `CosineDistance`, orders, slices. Command
+  `search "<question>" [-k N] [--explain]`. HNSW index `chunk_embedding_hnsw`
+  (m=16, ef_construction=64, vector_cosine_ops). At 8k rows the planner still picks a
+  seq scan (~45 ms) because it overestimates HNSW cost; forced index scan ~3 ms, same
+  top-5. Left as is (no enable_seqscan hacks). "§ 626 BGB" returns junk (short
+  "gilt entsprechend" Absatz chunks) → motivates step 6.
 
 ## How to run
 - `docker compose up -d`
@@ -102,4 +111,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 4 done — waiting for go to start Step 5
+Step 5 done — waiting for go to start Step 6

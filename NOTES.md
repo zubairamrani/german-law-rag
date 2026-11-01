@@ -12,3 +12,6 @@
 
 ## Step 4 — Embeddings
 - Embeddings capture topic, not logic or identifiers: "darf"/"darf nicht" and "§ 626"/"§ 623" look near-identical → retrieval finds candidates, the LLM must read them, and exact lookups need keyword search.
+
+## Step 5 — Vector search
+- Retrieval = embed the question with the same model, ORDER BY distance LIMIT k. An HNSW index makes it approximate and fast, but Postgres only uses it when its cost estimate says so (at 8k rows: seq scan 45 ms by choice, index 3 ms when forced) — and only if the opclass matches the distance operator.
