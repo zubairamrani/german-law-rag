@@ -99,6 +99,14 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   seq scan (~45 ms) because it overestimates HNSW cost; forced index scan ~3 ms, same
   top-5. Left as is (no enable_seqscan hacks). "§ 626 BGB" returns junk (short
   "gilt entsprechend" Absatz chunks) → motivates step 6.
+- [x] Step 6 — Hybrid search. `keyword_search()`: question words OR-joined (websearch AND
+  needed every word, e.g. "wann"), config `german` (stemming; "626"/"bgb" kept, "§" dropped),
+  tsvector built at query time (no GIN yet) from law abbr + section (A), title (B), content (D),
+  ranked by `ts_rank_cd` without length normalization (normalization pushed long § 626 below
+  short "BGB"-only chunks; ts_rank has no IDF). `hybrid_search()`: RRF (k=60) over 50
+  candidates each. `search --mode vector|keyword|hybrid`. "§ 626 BGB": vector misses, keyword
+  #1, hybrid #3 (§ 627 wins by appearing in both lists). Natural question: hybrid #1.
+  Implemented by Claude on request (not self-written).
 
 ## How to run
 - `docker compose up -d`
@@ -111,4 +119,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 5 done — waiting for go to start Step 6
+Step 7 — prompt + LLM call (started)
