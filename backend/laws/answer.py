@@ -84,9 +84,10 @@ def get_client():
     return OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"], timeout=120, max_retries=0)
 
 
-def answer(question, k=5, think=False, user=None, use_reranker=True):
-    """user decides which matters' documents may be retrieved (see search.visible_chunks).
+def retrieve(question, k=5, user=None, use_reranker=True):
+    """Search (+ rerank + relevance gate). Returns (chunks, confidence, timings).
 
+    user decides which matters' documents may be retrieved (see search.visible_chunks).
     use_reranker=False: hybrid top k go straight to the LLM. ~25 s faster on CPU, but worse
     ranking (step 9: hit@5 44% vs 83%) and no relevance gate.
     """
@@ -95,25 +96,25 @@ def answer(question, k=5, think=False, user=None, use_reranker=True):
     candidates = hybrid_search(question, RERANK_CANDIDATES if use_reranker else k, user)
     timings["search"] = time.perf_counter() - start
 
-    if use_reranker:
-        start = time.perf_counter()
-        chunks = rerank(question, candidates, k)
-        timings["rerank"] = time.perf_counter() - start
-
-        # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't
-        # be talked out of it by the question.
-        top = chunks[0].rerank_score if chunks else 0.0
-        if top < STOP_THRESHOLD:
-            return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
-        confidence = "high" if top >= CONFIDENT_THRESHOLD else "low"
-    else:
+    if not use_reranker:
         # No calibrated score, so no gate: only the prompt's NO_ANSWER rule protects.
-        chunks, confidence = candidates, "unknown"
-        if not chunks:
-            return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
+        return candidates, ("unknown" if candidates else "none"), timings
 
     start = time.perf_counter()
-    response = get_client().chat.completions.create(
+    chunks = rerank(question, candidates, k)
+    timings["rerank"] = time.perf_counter() - start
+
+    # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't
+    # be talked out of it by the question.
+    top = chunks[0].rerank_score if chunks else 0.0
+    if top < STOP_THRESHOLD:
+        return chunks, "none", timings
+    return chunks, ("high" if top >= CONFIDENT_THRESHOLD else "low"), timings
+
+
+def llm_request(question, chunks, think):
+    """Arguments for chat.completions.create, shared by answer() and stream_answer()."""
+    return dict(
         model=os.environ["LLM_MODEL"],
         messages=build_messages(question, chunks),
         temperature=0,  # same input -> (nearly) same answer; no creativity wanted
@@ -122,6 +123,15 @@ def answer(question, k=5, think=False, user=None, use_reranker=True):
         reasoning_effort="minimal" if think else "none",
         timeout=900 if think else 120,
     )
+
+
+def answer(question, k=5, think=False, user=None, use_reranker=True):
+    chunks, confidence, timings = retrieve(question, k, user, use_reranker)
+    if confidence == "none":
+        return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
+
+    start = time.perf_counter()
+    response = get_client().chat.completions.create(**llm_request(question, chunks, think))
     timings["llm"] = time.perf_counter() - start
 
     text = response.choices[0].message.content.strip()
@@ -134,3 +144,52 @@ def answer(question, k=5, think=False, user=None, use_reranker=True):
         timings=timings,
         usage=usage,
     )
+
+
+def stream_answer(question, k=5, think=False, user=None, use_reranker=True):
+    """Like answer(), but yields events as they happen:
+
+    {"type": "sources", ...}   once, after retrieval (search + rerank can't be streamed)
+    {"type": "thinking"}       once, if the model starts reasoning before it answers
+    {"type": "delta", "text"}  many: pieces of the answer as the LLM writes them
+    {"type": "done", ...}      once, with the final Answer (citations are only known at the end)
+    """
+    chunks, confidence, timings = retrieve(question, k, user, use_reranker)
+    yield {"type": "sources", "sources": chunks, "confidence": confidence, "timings": dict(timings)}
+    if confidence == "none":
+        yield {"type": "done", "answer": Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)}
+        return
+
+    start = time.perf_counter()
+    stream = get_client().chat.completions.create(
+        **llm_request(question, chunks, think),
+        stream=True,
+        stream_options={"include_usage": True},  # token counts arrive in the last chunk
+    )
+    parts, usage, thinking = [], {}, False
+    for event in stream:
+        if event.usage:
+            usage = {"prompt_tokens": event.usage.prompt_tokens, "completion_tokens": event.usage.completion_tokens}
+        if not event.choices:
+            continue
+        delta = event.choices[0].delta
+        if getattr(delta, "reasoning_content", None) and not thinking:
+            thinking = True
+            yield {"type": "thinking"}
+        if delta.content:
+            parts.append(delta.content)
+            yield {"type": "delta", "text": delta.content}
+    timings["llm"] = time.perf_counter() - start
+
+    text = "".join(parts).strip()
+    yield {
+        "type": "done",
+        "answer": Answer(
+            text=text,
+            sources=chunks,
+            cited=cited_sources(text, chunks),
+            confidence=confidence,
+            timings=timings,
+            usage=usage,
+        ),
+    }

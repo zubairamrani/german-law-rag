@@ -172,6 +172,14 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   Leak test for the no-reranker prompt path (7 tests). Backend container: `restart:
   unless-stopped` because Django autoreload can abort with torch threads ("terminate called
   without an active exception").
+- [x] Streaming (default on). `answer.py` split: `retrieve()` (search + rerank + gate),
+  `llm_request()`, `answer()` (unchanged API), `stream_answer()` generator → events sources,
+  thinking?, delta*, done (`stream=True`, `stream_options.include_usage`). `POST /api/ask/stream`
+  = NDJSON via StreamingHttpResponse (errors as in-band `error` event, `X-Accel-Buffering: no`);
+  views share `parse_ask/source_json/details_json`. Frontend `askStream()` (fetch + reader, keeps
+  incomplete line tail), phases search → llm → thinking → writing, cursor, cited badges on done,
+  "Streaming" checkbox (localStorage, default on). Measured: first word 1.3 s after sources, 457
+  deltas over 20 s; total time unchanged. Leak test for the stream endpoint (8 tests).
 
 ## How to run
 - **Everything in Docker (step 8+):** start LM Studio + load the model, then

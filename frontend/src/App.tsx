@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   ask,
+  askStream,
   getDocuments,
   getMe,
   login,
@@ -10,6 +11,7 @@ import {
   type Documents,
   type Me,
   type Source,
+  type StreamEvent,
 } from './api'
 import { DocumentsPanel } from './DocumentsPanel'
 import { EXAMPLES, type Example } from './examples'
@@ -23,6 +25,9 @@ export default function App() {
   const [active, setActive] = useState<number | null>(null)
   const [showDetails, setShowDetails] = useState(() => readFlag('showDetails'))
   const [useReranker, setUseReranker] = useState(() => readFlag('useReranker', true))
+  const [streaming, setStreaming] = useState(() => readFlag('streaming', true))
+  // Where a streamed answer is: waiting for sources, waiting for the LLM, thinking, writing.
+  const [phase, setPhase] = useState<'search' | 'llm' | 'thinking' | 'writing'>('search')
   const [me, setMe] = useState<Me | null>(null)
   const [docs, setDocs] = useState<Documents | null>(null)
   const [example, setExample] = useState<Example | null>(null)
@@ -59,6 +64,41 @@ export default function App() {
     writeFlag('useReranker', on)
   }
 
+  function toggleStreaming(on: boolean) {
+    setStreaming(on)
+    writeFlag('streaming', on)
+  }
+
+  function onStreamEvent(e: StreamEvent) {
+    switch (e.type) {
+      case 'sources':
+        setResult({ answer: '', no_answer: false, details: e.details, sources: e.sources })
+        setPhase('llm')
+        break
+      case 'thinking':
+        setPhase('thinking')
+        break
+      case 'delta':
+        setPhase('writing')
+        setResult((r) => r && { ...r, answer: r.answer + e.text })
+        break
+      case 'done':
+        // Citations are only final now: mark which sources the answer actually cites.
+        setResult(
+          (r) =>
+            r && {
+              answer: e.answer,
+              no_answer: e.no_answer,
+              details: e.details,
+              sources: r.sources.map((s) => ({ ...s, cited: e.cited.includes(s.n) })),
+            },
+        )
+        break
+      case 'error':
+        throw new Error(e.message)
+    }
+  }
+
   async function switchUser(username: string) {
     setResult(null)
     setError('')
@@ -76,8 +116,10 @@ export default function App() {
     setError('')
     setResult(null)
     setActive(null)
+    setPhase('search')
     try {
-      setResult(await ask(q, useReranker))
+      if (streaming) await askStream(q, useReranker, onStreamEvent)
+      else setResult(await ask(q, useReranker))
     } catch (err) {
       showError(err)
     } finally {
@@ -122,6 +164,15 @@ export default function App() {
               onChange={(e) => toggleReranker(e.target.checked)}
             />
             Reranker
+          </label>
+          <label className="toggle" title="An: Quellen und Antworttext erscheinen, sobald sie da sind. Gesamtzeit gleich.">
+            <input
+              type="checkbox"
+              checked={streaming}
+              disabled={loading}
+              onChange={(e) => toggleStreaming(e.target.checked)}
+            />
+            Streaming
           </label>
           <label className="toggle">
             <input type="checkbox" checked={showDetails} onChange={(e) => toggleDetails(e.target.checked)} />
@@ -169,10 +220,14 @@ export default function App() {
             <button disabled={loading || !question.trim()}>{loading ? 'Suche …' : 'Fragen'}</button>
           </form>
 
-          {loading && (
+          {loading && !(streaming && phase === 'writing') && (
             <p className="muted">
-              {useReranker ? 'Hybrid-Suche → Reranker → LLM' : 'Hybrid-Suche → LLM'} … {elapsed} s (lokal ca.{' '}
-              {useReranker ? '30–60' : '15–30'} s)
+              {!streaming || phase === 'search'
+                ? `${useReranker ? 'Hybrid-Suche → Reranker' : 'Hybrid-Suche'}${streaming ? '' : ' → LLM'}`
+                : phase === 'thinking'
+                  ? 'Modell denkt nach'
+                  : 'Quellen gefunden, LLM startet'}{' '}
+              … {elapsed} s
             </p>
           )}
           {error && <p className="error">Fehler: {error}</p>}
@@ -186,7 +241,7 @@ export default function App() {
                 </p>
               )}
               <section className={result.no_answer ? 'answer no-answer' : 'answer'}>
-                <AnswerText text={result.answer} onCite={showSource} />
+                <AnswerText text={result.answer} onCite={showSource} typing={loading && streaming} />
               </section>
               {showDetails && <DetailsPanel details={result.details} topScore={result.sources[0]?.score} />}
               <h2>Quellen</h2>
@@ -212,7 +267,7 @@ export default function App() {
 }
 
 /** Answer text: "[n]" becomes a button that jumps to source n, "**x**" becomes bold. */
-function AnswerText({ text, onCite }: { text: string; onCite: (n: number) => void }) {
+function AnswerText({ text, onCite, typing }: { text: string; onCite: (n: number) => void; typing: boolean }) {
   return (
     <p>
       {text.split(/(\[\d+\]|\*\*[^*]+\*\*)/).map((part, i) => {
@@ -227,6 +282,7 @@ function AnswerText({ text, onCite }: { text: string; onCite: (n: number) => voi
         const bold = part.match(/^\*\*([^*]+)\*\*$/)
         return bold ? <strong key={i}>{bold[1]}</strong> : part
       })}
+      {typing && <span className="cursor">▍</span>}
     </p>
   )
 }

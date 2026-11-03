@@ -29,13 +29,16 @@ SEARCHES = [vector_search, keyword_search, hybrid_search, reranked_search]
 
 
 def fake_llm():
-    """Stands in for the LLM client and records the messages it was sent."""
-    create = mock.Mock(
-        return_value=SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="Antwort [1]"))],
-            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
-        )
-    )
+    """Stands in for the LLM client and records the messages it was sent (streaming or not)."""
+    usage = SimpleNamespace(prompt_tokens=1, completion_tokens=1)
+
+    def respond(**kwargs):
+        if kwargs.get("stream"):
+            delta = lambda text: SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+            return iter([delta("Antwort "), delta("[1]"), SimpleNamespace(usage=usage, choices=[])])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Antwort [1]"))], usage=usage)
+
+    create = mock.Mock(side_effect=respond)
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))), create
 
 
@@ -140,3 +143,26 @@ class EthicalWallTests(TestCase):
         self.assertNotIn("Memo Restrukturierung", alice_prompt)
         self.assertIn("Gesprächsnotiz Weber", alice_prompt)  # control
         self.assertIn("Memo Restrukturierung", bob_prompt)  # control
+
+    def test_stream_endpoint_hides_other_matters(self):
+        """The streaming endpoint is another path to sources and prompt: same proof again."""
+        client, create = fake_llm()
+
+        def stream_events(username):
+            self.client.login(username=username, password=DEMO_PASSWORD)
+            with mock.patch("laws.answer.get_client", return_value=client):
+                response = self.client.post(
+                    "/api/ask/stream", {"question": LEAK_QUESTION, "k": 10}, content_type="application/json"
+                )
+                lines = b"".join(response.streaming_content).decode().splitlines()
+            return [json.loads(line) for line in lines]
+
+        events = stream_events("alice")
+        self.assertEqual([e["type"] for e in events], ["sources", "delta", "delta", "done"])
+        self.assertNotIn(MATTER_B, {s["matter"] for s in events[0]["sources"]})
+        self.assertNotIn("Memo Restrukturierung", str(create.call_args.kwargs["messages"]))
+        self.assertEqual(events[-1]["answer"], "Antwort [1]")
+        self.assertEqual(events[-1]["cited"], [1])
+
+        events = stream_events("bob")  # control
+        self.assertIn(MATTER_B, {s["matter"] for s in events[0]["sources"]})

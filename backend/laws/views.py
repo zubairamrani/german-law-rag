@@ -3,11 +3,11 @@ import os
 import re
 
 from django.contrib.auth import authenticate, login, logout
-from django.http import JsonResponse
+from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .answer import CONFIDENT_THRESHOLD, STOP_THRESHOLD, answer
+from .answer import CONFIDENT_THRESHOLD, STOP_THRESHOLD, answer, stream_answer
 from .demo_matters import MATTERS
 from .models import Law, Matter
 from .search import RERANK_CANDIDATES, RERANK_MODEL
@@ -72,51 +72,109 @@ def logout_view(request):
     return session_info(request.user)
 
 
-@require_POST
-def ask(request):
+def parse_ask(request):
+    """(question, k, use_reranker) from the request body, or a 400 JsonResponse."""
     body = parse_json(request)
     question = body.get("question") if body else None
     if not isinstance(question, str):
         return JsonResponse({"error": 'Expected JSON {"question": "..."}'}, status=400)
     if not question.strip():
         return JsonResponse({"error": "Empty question"}, status=400)
+    return question.strip(), int(body.get("k", 5)), body.get("rerank", True) is not False
 
-    use_reranker = body.get("rerank", True) is not False
+
+def source_json(n, chunk, cited, use_reranker):
+    return {
+        "n": n,
+        "cited": cited,
+        # Rerank score; None without the reranker (RRF scores mean nothing to a reader).
+        "score": round(chunk.rerank_score, 3) if use_reranker else None,
+        "law": chunk.law.abbreviation,
+        "section": chunk.section,
+        "absatz": chunk.absatz,
+        "title": chunk.title,
+        "content": chunk.content,
+        "url": official_url(chunk),
+        "matter": chunk.matter.name if chunk.matter else None,
+    }
+
+
+def details_json(confidence, sources, timings, usage, use_reranker):
+    """Debug info for the UI's "Details" toggle."""
+    return {
+        "confidence": confidence,
+        "stop_threshold": STOP_THRESHOLD,
+        "confident_threshold": CONFIDENT_THRESHOLD,
+        "candidates": RERANK_CANDIDATES if use_reranker else len(sources),
+        "reranker": RERANK_MODEL if use_reranker else None,
+        "llm": os.environ["LLM_MODEL"],
+        "timings": {stage: round(sec, 2) for stage, sec in timings.items()},
+        "usage": usage,
+    }
+
+
+@require_POST
+def ask(request):
+    parsed = parse_ask(request)
+    if isinstance(parsed, JsonResponse):
+        return parsed
+    question, k, use_reranker = parsed
+
     # The visible matters come from the session's user, never from the request body.
-    result = answer(question.strip(), k=int(body.get("k", 5)), user=request.user, use_reranker=use_reranker)
+    result = answer(question, k=k, user=request.user, use_reranker=use_reranker)
     return JsonResponse(
         {
             "answer": result.text,
             "no_answer": result.is_no_answer,
-            # Debug info for the UI's "Details" toggle.
-            "details": {
-                "confidence": result.confidence,
-                "stop_threshold": STOP_THRESHOLD,
-                "confident_threshold": CONFIDENT_THRESHOLD,
-                "candidates": RERANK_CANDIDATES if use_reranker else len(result.sources),
-                "reranker": RERANK_MODEL if use_reranker else None,
-                "llm": os.environ["LLM_MODEL"],
-                "timings": {stage: round(sec, 2) for stage, sec in result.timings.items()},
-                "usage": result.usage,
-            },
+            "details": details_json(result.confidence, result.sources, result.timings, result.usage, use_reranker),
             "sources": [
-                {
-                    "n": n,
-                    "cited": chunk in result.cited,
-                    # Rerank score; None without the reranker (RRF scores mean nothing to a reader).
-                    "score": round(chunk.rerank_score, 3) if use_reranker else None,
-                    "law": chunk.law.abbreviation,
-                    "section": chunk.section,
-                    "absatz": chunk.absatz,
-                    "title": chunk.title,
-                    "content": chunk.content,
-                    "url": official_url(chunk),
-                    "matter": chunk.matter.name if chunk.matter else None,
-                }
+                source_json(n, chunk, chunk in result.cited, use_reranker)
                 for n, chunk in enumerate(result.sources, 1)
             ],
         }
     )
+
+
+@require_POST
+def ask_stream(request):
+    """Same as ask, streamed as NDJSON (one JSON event per line): sources, delta*, done."""
+    parsed = parse_ask(request)
+    if isinstance(parsed, JsonResponse):
+        return parsed
+    question, k, use_reranker = parsed
+    user = request.user  # from the session, never from the body
+
+    def events():
+        try:
+            for event in stream_answer(question, k=k, user=user, use_reranker=use_reranker):
+                if event["type"] == "sources":
+                    sources = event["sources"]
+                    out = {
+                        "type": "sources",
+                        "sources": [source_json(n, c, False, use_reranker) for n, c in enumerate(sources, 1)],
+                        "details": details_json(event["confidence"], sources, event["timings"], {}, use_reranker),
+                    }
+                elif event["type"] == "done":
+                    result = event["answer"]
+                    out = {
+                        "type": "done",
+                        "answer": result.text,
+                        "no_answer": result.is_no_answer,
+                        "cited": [n for n, c in enumerate(result.sources, 1) if c in result.cited],
+                        "details": details_json(
+                            result.confidence, result.sources, result.timings, result.usage, use_reranker
+                        ),
+                    }
+                else:
+                    out = event  # thinking / delta are already plain JSON
+                yield json.dumps(out, ensure_ascii=False) + "\n"
+        except Exception as exc:  # the HTTP status is already sent; report errors in-band
+            yield json.dumps({"type": "error", "message": str(exc)}) + "\n"
+
+    response = StreamingHttpResponse(events(), content_type="application/x-ndjson")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"  # tells nginx (if ever in front) not to buffer the stream
+    return response
 
 
 @require_GET

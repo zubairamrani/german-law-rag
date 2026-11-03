@@ -22,6 +22,7 @@ from laws import views
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/ask', views.ask),
+    path('api/ask/stream', views.ask_stream),
     path('api/me', views.me),
     path('api/login', views.login_view),
     path('api/logout', views.logout_view),
