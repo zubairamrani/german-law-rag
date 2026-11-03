@@ -1,17 +1,32 @@
+from django.conf import settings
 from django.db import models
 from pgvector.django import HnswIndex, VectorField
 
 from .embeddings import EMBEDDING_DIM
 
 
+class Matter(models.Model):
+    """A client case ("Mandat"). Its documents are visible only to its members (ethical wall)."""
+
+    name = models.CharField(max_length=200, unique=True)
+    client = models.CharField(max_length=200)
+    members = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="matters", blank=True)
+
+    def __str__(self):
+        return self.name
+
+
 class Law(models.Model):
-    """One law as downloaded from gesetze-im-internet.de, kept raw for chunking later."""
+    """A source document: a public law from gesetze-im-internet.de (raw XML kept for chunking),
+    or a client document that belongs to a matter."""
 
     slug = models.CharField(max_length=50, unique=True)  # URL part, e.g. "bgb"
     abbreviation = models.CharField(max_length=50)  # <amtabk> (fallback <jurabk>), e.g. "BGB"
     title = models.TextField()  # <langue>, e.g. "Bürgerliches Gesetzbuch"
-    source_url = models.URLField()
-    raw_xml = models.TextField()
+    source_url = models.URLField(blank=True)
+    raw_xml = models.TextField(blank=True)  # empty for client documents
+    # null = public law, visible to everyone. Source of truth for access; copied to each Chunk.
+    matter = models.ForeignKey(Matter, null=True, blank=True, on_delete=models.CASCADE, related_name="documents")
     fetched_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -28,6 +43,9 @@ class Chunk(models.Model):
     content = models.TextField()
     pos = models.PositiveIntegerField()  # order within the law
     embedding = VectorField(dimensions=EMBEDDING_DIM, null=True)  # null until embed_chunks ran
+    # Copy of law.matter, so retrieval filters on one indexed column without a join
+    # (like metadata filters in a vector DB). Set wherever chunks are created.
+    matter = models.ForeignKey(Matter, null=True, blank=True, on_delete=models.CASCADE, related_name="chunks")
 
     class Meta:
         ordering = ["law", "pos"]

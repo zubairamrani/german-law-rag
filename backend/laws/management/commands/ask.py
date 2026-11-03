@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 
 from laws.answer import answer, build_messages
@@ -12,14 +13,17 @@ class Command(BaseCommand):
         parser.add_argument("-k", type=int, default=5, help="Number of chunks sent to the LLM.")
         parser.add_argument("--think", action="store_true", help="Let the model reason first (slow).")
         parser.add_argument("--show-prompt", action="store_true", help="Print the prompt, don't call the LLM.")
+        parser.add_argument("--user", help="Search as this user (sees their matters' documents); default: public laws only.")
 
-    def handle(self, *args, question, k, think, show_prompt, **options):
+    def handle(self, *args, question, k, think, show_prompt, user: str | None = None, **options):
+        username = user
+        user = get_user_model().objects.get(username=username) if username else None
         if show_prompt:
-            for message in build_messages(question, reranked_search(question, k)):
+            for message in build_messages(question, reranked_search(question, k, user)):
                 self.stdout.write(f"===== {message['role']}\n{message['content']}\n")
             return
 
-        result = answer(question, k, think)
+        result = answer(question, k, think, user)
         self.stdout.write(result.text + "\n")
         self.stdout.write("Quellen:")
         for i, chunk in enumerate(result.sources, 1):

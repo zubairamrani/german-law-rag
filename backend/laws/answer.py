@@ -15,7 +15,7 @@ NO_ANSWER = "Die vorliegenden Quellen beantworten diese Frage nicht."
 
 # If the best reranked chunk scores below this, nothing relevant was found: answer NO_ANSWER
 # without calling the LLM. Measured: on-topic questions 0.72-0.92, off-topic 0.00-0.02.
-RELEVANCE_THRESHOLD = 0.2
+RELEVANCE_THRESHOLD = 0.01
 
 # Rules go in the system message: models treat it as higher priority than the user
 # message, which also carries the (untrusted) source texts.
@@ -72,10 +72,11 @@ def get_client():
     return OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"], timeout=120, max_retries=0)
 
 
-def answer(question, k=5, think=False):
+def answer(question, k=5, think=False, user=None):
+    """user decides which matters' documents may be retrieved (see search.visible_chunks)."""
     timings = {}
     start = time.perf_counter()
-    candidates = hybrid_search(question, RERANK_CANDIDATES)
+    candidates = hybrid_search(question, RERANK_CANDIDATES, user)
     timings["search"] = time.perf_counter() - start
 
     start = time.perf_counter()

@@ -64,7 +64,10 @@ class Command(BaseCommand):
         parser.add_argument("slugs", nargs="*", help="Laws to chunk; all if omitted.")
 
     def handle(self, *args, slugs, **options):
-        laws = Law.objects.filter(slug__in=slugs) if slugs else Law.objects.all()
+        # Only public laws have XML; client documents are chunked by load_demo_matters.
+        laws = Law.objects.filter(matter__isnull=True)
+        if slugs:
+            laws = laws.filter(slug__in=slugs)
 
         for law in laws:
             chunks = []

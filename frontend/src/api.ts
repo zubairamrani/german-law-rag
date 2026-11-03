@@ -7,7 +7,8 @@ export type Source = {
   absatz: string
   title: string
   content: string
-  url: string
+  url: string | null // null for client documents (no public URL)
+  matter: string | null // null = public law
 }
 
 export type Details = {
@@ -27,13 +28,44 @@ export type AskResponse = {
   sources: Source[]
 }
 
-export async function ask(question: string): Promise<AskResponse> {
-  const res = await fetch('/api/ask', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question }),
+export type DocumentChunk = { section: string; title: string; content: string }
+
+export type MatterDocs = {
+  name: string
+  client?: string // only sent for the user's own matters
+  accessible: boolean
+  documents: { title: string; abbreviation: string; chunks: DocumentChunk[] }[] // empty if locked
+}
+
+export type Documents = { laws: string[]; matters: MatterDocs[] }
+
+export type Me = {
+  user: string | null
+  matters: string[]
+  demo_users: string[]
+}
+
+// Demo users only (see backend/laws/demo_matters.py). A real app would have a login form.
+const DEMO_PASSWORD = 'demo'
+
+/** Django's CSRF token, set as a cookie by GET /api/me; must be echoed in a header on POSTs. */
+function csrfToken(): string {
+  return document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)?.[1] ?? ''
+}
+
+async function request<T>(url: string, body?: object): Promise<T> {
+  const res = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() } : {},
+    body: body ? JSON.stringify(body) : undefined,
   })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+  if (!res.ok) throw new Error(data.error ?? data.detail ?? `HTTP ${res.status}`)
   return data
 }
+
+export const getMe = () => request<Me>('/api/me')
+export const login = (username: string) => request<Me>('/api/login', { username, password: DEMO_PASSWORD })
+export const logout = () => request<Me>('/api/logout', {})
+export const ask = (question: string) => request<AskResponse>('/api/ask', { question })
+export const getDocuments = () => request<Documents>('/api/documents')

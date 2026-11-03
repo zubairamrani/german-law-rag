@@ -1,3 +1,6 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import Matter
+
+# Lets you add/remove matter members (who may see which client documents) in /admin.
+admin.site.register(Matter, filter_horizontal=["members"])

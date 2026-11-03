@@ -30,3 +30,6 @@
 
 ## Step 9 — Evaluation + reranker
 - Eval (18 Qs, hit@5): vector 72%, keyword 39%, hybrid 44% (equal-weight RRF let keyword noise push out good hits), rerank 83%; cross-encoder scores are calibrated (on-topic ~0.8, off-topic ~0.01) → usable gate before the LLM, but ~25 s/question on CPU.
+
+## Step 10 — Access control
+- Access control = metadata filter (chunk.matter) in SQL WHERE before ranking, one choke point (visible_chunks), user from session, deny by default; prompt rules aren't security. Proof = tests on retrieval AND prompt, each with a positive control, verified by breaking the filter on purpose.

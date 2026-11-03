@@ -140,6 +140,22 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   (localStorage) shows scores, gate, pipeline, timings, tokens. ~50 s per answer (rerank + LLM).
   Open: LLM sometimes writes Markdown (UI shows raw **); fix hybrid weighting; threshold from
   only 8 questions. Implemented by Claude on request.
+- [x] Step 10 — Access control. `Matter` (name, client, members M2M User); `Law.matter` (null =
+  public law; source of truth) copied to `Chunk.matter` (filter without join). `Law` now also
+  holds client documents (empty source_url/raw_xml); `chunk_laws` only chunks public laws.
+  `search.visible_chunks(user)` = the one choke point (public OR user's matters, SQL WHERE before
+  ranking, deny by default); vector/keyword start from it, hybrid/rerank/answer pass `user`.
+  Demo: `laws/demo_matters.py` + `load_demo_matters` — fictional conflict: A (alice, employee
+  Weber) vs B (bob, employer memo "Personalabbau"); password `demo`. API: session login
+  (`/api/me|login|logout`), user from `request.user` only, CSRF enforced (no csrf_exempt;
+  `CSRF_TRUSTED_ORIGINS` = localhost:5173 because Django sees Host backend:8000 behind Vite),
+  sources carry `matter`, `/api/documents` (own matters full, others name only). Tests
+  `manage.py test laws` (6, ~30 s): every search path, anonymous, prompt content (fake LLM),
+  forged matter field, login, documents endpoint — each with a positive control; verified by
+  breaking the filter (all fail). Pitfall: JSON escapes umlauts → compare decoded JSON. UI: user
+  picker, scope line, documents panel (locked matters), demo buttons, timer, **bold**. Gate 0.2
+  too strict for client docs ("Warum wurde Jonas Weber gekündigt?" = 0.111). HNSW + narrow
+  filter would need iterative scans (not built). Implemented by Claude on request.
 
 ## How to run
 - **Everything in Docker (step 8+):** start LM Studio + load the model, then
@@ -153,6 +169,9 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
 - `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py chunk_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py embed_chunks` (~45 min on CPU for all)
+- `.venv/bin/python backend/manage.py load_demo_matters` (step 10 demo: matters, users
+  alice/bob with password `demo`, client documents)
+- Tests: `.venv/bin/python backend/manage.py test laws` (needs the db container)
 - Step 7+: start LM Studio, load the model (`lms load qwen/qwen3.5-9b --gpu max
   --context-length 16384`), server on port 1235; then `manage.py ask "<question>"`.
   If commands hang: Docker Desktop not running (DB timeout) or LM Studio unloaded the model.
@@ -161,4 +180,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 10 — access control by matter (started)
+All 10 steps done — frontend demo polish in progress

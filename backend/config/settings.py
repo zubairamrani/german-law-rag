@@ -31,7 +31,14 @@ SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['backend', 'localhost', '127.0.0.1']
+
+# The browser talks to the Vite dev server (:5173), which proxies /api to Django. Django's CSRF
+# check compares the browser's Origin header with its own host (backend:8000 in Docker), so the
+# frontend's origin must be trusted explicitly.
+CSRF_TRUSTED_ORIGINS = os.environ.get(
+    'CSRF_TRUSTED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173'
+).split(',')
 
 
 # Application definition

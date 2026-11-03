@@ -1,33 +1,88 @@
-import { useState } from 'react'
-import { ask, type AskResponse, type Details, type Source } from './api'
+import { useEffect, useState } from 'react'
+import {
+  ask,
+  getDocuments,
+  getMe,
+  login,
+  logout,
+  type AskResponse,
+  type Details,
+  type Documents,
+  type Me,
+  type Source,
+} from './api'
+import { DocumentsPanel } from './DocumentsPanel'
+import { EXAMPLES, type Example } from './examples'
 
 export default function App() {
   const [question, setQuestion] = useState('')
   const [result, setResult] = useState<AskResponse | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
   const [active, setActive] = useState<number | null>(null)
   const [showDetails, setShowDetails] = useState(() => readFlag('showDetails'))
+  const [me, setMe] = useState<Me | null>(null)
+  const [docs, setDocs] = useState<Documents | null>(null)
+  const [example, setExample] = useState<Example | null>(null)
+
+  // Also fetches the CSRF cookie that every POST needs.
+  useEffect(() => {
+    getMe().then(setMe, showError)
+  }, [])
+
+  // What's visible depends on who is logged in, so reload the panel on every user switch.
+  useEffect(() => {
+    if (me) getDocuments().then(setDocs, showError)
+  }, [me])
+
+  // Seconds counter while waiting: answers take 30-60 s locally.
+  useEffect(() => {
+    if (!loading) return
+    const started = Date.now()
+    const id = setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(id)
+  }, [loading])
+
+  function showError(err: unknown) {
+    setError(err instanceof Error ? err.message : String(err))
+  }
 
   function toggleDetails(on: boolean) {
     setShowDetails(on)
     writeFlag('showDetails', on)
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!question.trim() || loading) return
+  async function switchUser(username: string) {
+    setResult(null)
+    setError('')
+    try {
+      setMe(username ? await login(username) : await logout())
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function run(q: string) {
+    if (!q.trim() || loading) return
     setLoading(true)
+    setElapsed(0)
     setError('')
     setResult(null)
     setActive(null)
     try {
-      setResult(await ask(question))
+      setResult(await ask(q))
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      showError(err)
     } finally {
       setLoading(false)
     }
+  }
+
+  function runExample(ex: Example) {
+    setQuestion(ex.question)
+    setExample(ex)
+    run(ex.question)
   }
 
   function showSource(n: number) {
@@ -36,65 +91,115 @@ export default function App() {
   }
 
   return (
-    <main>
+    <div className="page">
       <header>
         <h1>Gesetze fragen</h1>
-        <label className="toggle">
-          <input type="checkbox" checked={showDetails} onChange={(e) => toggleDetails(e.target.checked)} />
-          Details
-        </label>
+        <div className="controls">
+          {me && (
+            <label className="toggle" title="Bestimmt, welche Mandatsdokumente durchsucht werden.">
+              Nutzer
+              <select value={me.user ?? ''} disabled={loading} onChange={(e) => switchUser(e.target.value)}>
+                <option value="">nicht angemeldet</option>
+                {me.demo_users.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="toggle">
+            <input type="checkbox" checked={showDetails} onChange={(e) => toggleDetails(e.target.checked)} />
+            Details
+          </label>
+        </div>
       </header>
-      <form onSubmit={submit}>
-        <textarea
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && submit(e)}
-          placeholder="z. B. Wann kann ein Arbeitgeber fristlos kündigen?"
-          rows={3}
-        />
-        <button disabled={loading || !question.trim()}>{loading ? 'Suche …' : 'Fragen'}</button>
-      </form>
 
-      {loading && <p className="muted">Quellen suchen und Antwort erzeugen (lokal ca. 15–30 s) …</p>}
-      {error && <p className="error">Fehler: {error}</p>}
+      <div className="layout">
+        <main>
+          {me && (
+            <p className="muted scope">
+              {me.user ? `Angemeldet als ${me.user}` : 'Nicht angemeldet'} · durchsucht: öffentliche Gesetze
+              {me.matters.length > 0 && <> + {me.matters.join(', ')}</>}
+            </p>
+          )}
 
-      {result && (
-        <>
-          <section className={result.no_answer ? 'answer no-answer' : 'answer'}>
-            <AnswerText text={result.answer} onCite={showSource} />
-          </section>
-          {showDetails && <DetailsPanel details={result.details} topScore={result.sources[0]?.score} />}
-          <h2>Quellen</h2>
-          <ol className="sources">
-            {result.sources.map((s) => (
-              <SourceItem
-                key={s.n}
-                source={s}
-                active={active === s.n}
-                showScore={showDetails}
-                onToggle={() => setActive(active === s.n ? null : s.n)}
-              />
+          <div className="examples">
+            {EXAMPLES.map((ex) => (
+              <button key={ex.label} className="chip" disabled={loading} title={ex.question} onClick={() => runExample(ex)}>
+                {ex.label}
+              </button>
             ))}
-          </ol>
-        </>
-      )}
-    </main>
+          </div>
+          {example && example.question === question && <p className="hint">Zeigt: {example.shows}</p>}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              run(question)
+            }}
+          >
+            <textarea
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  run(question)
+                }
+              }}
+              placeholder="Eigene Frage, z. B. Wann kann ein Arbeitgeber fristlos kündigen?"
+              rows={3}
+            />
+            <button disabled={loading || !question.trim()}>{loading ? 'Suche …' : 'Fragen'}</button>
+          </form>
+
+          {loading && <p className="muted">Hybrid-Suche → Reranker → LLM … {elapsed} s (lokal ca. 30–60 s)</p>}
+          {error && <p className="error">Fehler: {error}</p>}
+
+          {result && (
+            <>
+              <section className={result.no_answer ? 'answer no-answer' : 'answer'}>
+                <AnswerText text={result.answer} onCite={showSource} />
+              </section>
+              {showDetails && <DetailsPanel details={result.details} topScore={result.sources[0]?.score} />}
+              <h2>Quellen</h2>
+              <ol className="sources">
+                {result.sources.map((s) => (
+                  <SourceItem
+                    key={s.n}
+                    source={s}
+                    active={active === s.n}
+                    showScore={showDetails}
+                    onToggle={() => setActive(active === s.n ? null : s.n)}
+                  />
+                ))}
+              </ol>
+            </>
+          )}
+        </main>
+
+        <DocumentsPanel docs={docs} />
+      </div>
+    </div>
   )
 }
 
-/** Answer text with every "[n]" turned into a button that jumps to source n. */
+/** Answer text: "[n]" becomes a button that jumps to source n, "**x**" becomes bold. */
 function AnswerText({ text, onCite }: { text: string; onCite: (n: number) => void }) {
   return (
     <p>
-      {text.split(/(\[\d+\])/).map((part, i) => {
-        const m = part.match(/^\[(\d+)\]$/)
-        return m ? (
-          <button key={i} className="cite" onClick={() => onCite(Number(m[1]))}>
-            {m[1]}
-          </button>
-        ) : (
-          part
-        )
+      {text.split(/(\[\d+\]|\*\*[^*]+\*\*)/).map((part, i) => {
+        const cite = part.match(/^\[(\d+)\]$/)
+        if (cite) {
+          return (
+            <button key={i} className="cite" onClick={() => onCite(Number(cite[1]))}>
+              {cite[1]}
+            </button>
+          )
+        }
+        const bold = part.match(/^\*\*([^*]+)\*\*$/)
+        return bold ? <strong key={i}>{bold[1]}</strong> : part
       })}
     </p>
   )
@@ -118,14 +223,17 @@ function SourceItem({
         <span className="num">[{s.n}]</span>
         {showScore && <span className="score">{s.score.toFixed(3)}</span>}
         <strong>{label}</strong> {s.title}
+        {s.matter && <span className="badge matter">Mandat {s.matter}</span>}
         {s.cited && <span className="badge">zitiert</span>}
       </div>
       {active && (
         <div className="source-body">
           <p>{s.content}</p>
-          <a href={s.url} target="_blank" rel="noreferrer">
-            Amtlicher Text auf gesetze-im-internet.de ↗
-          </a>
+          {s.url && (
+            <a href={s.url} target="_blank" rel="noreferrer">
+              Amtlicher Text auf gesetze-im-internet.de ↗
+            </a>
+          )}
         </div>
       )}
     </li>

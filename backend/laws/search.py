@@ -2,17 +2,32 @@ import re
 from functools import cache
 
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
+from django.db.models import Q
 from pgvector.django import CosineDistance
 
 from .embeddings import chunk_text, embed
 from .models import Chunk
 
 
-def vector_search(question, k=5):
+def visible_chunks(user=None):
+    """Chunks this user may retrieve: public laws plus their matters' documents.
+
+    The access filter for EVERY retrieval path. It's applied in SQL (WHERE), before ranking, so
+    a forbidden chunk never reaches ranking, the reranker, the prompt or the answer. Deny by
+    default: no user (or an anonymous one) sees public laws only.
+    """
+    allowed = Q(matter__isnull=True)
+    if user is not None and user.is_authenticated:
+        # IDs first instead of a join through the membership table: simpler, duplicate-free SQL.
+        allowed |= Q(matter__in=list(user.matters.values_list("id", flat=True)))
+    return Chunk.objects.select_related("law", "matter").filter(allowed)
+
+
+def vector_search(question, k=5, user=None):
     """The k chunks whose embeddings are closest to the question's (smallest cosine distance)."""
     query_vector = embed([question])[0]
     return (
-        Chunk.objects.select_related("law")
+        visible_chunks(user)
         .exclude(embedding=None)
         .annotate(distance=CosineDistance("embedding", query_vector))
         .order_by("distance")[:k]
@@ -31,7 +46,7 @@ RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
 RERANK_CANDIDATES = 30
 
 
-def keyword_search(question, k=5):
+def keyword_search(question, k=5, user=None):
     """The k chunks that best match the question's words (Postgres full-text search).
 
     Returns chunks annotated with `rank` (higher = better), best first.
@@ -50,14 +65,14 @@ def keyword_search(question, k=5):
         + SearchVector("content", config=TS_CONFIG, weight="D")
     )
     return (
-        Chunk.objects.select_related("law")
+        visible_chunks(user)
         .annotate(search=vector, rank=SearchRank(vector, query, cover_density=True))
         .filter(search=query)
         .order_by("-rank")[:k]
     )
 
 
-def hybrid_search(question, k=5):
+def hybrid_search(question, k=5, user=None):
     """Vector + keyword results merged with Reciprocal Rank Fusion (RRF).
 
     Returns a list of chunks with an `rrf_score` attribute (higher = better), best first.
@@ -65,7 +80,8 @@ def hybrid_search(question, k=5):
     # Distances and ts_rank live on different scales, so RRF ignores scores and
     # uses only positions: score = sum of 1 / (RRF_K + rank) over both lists.
     chunks, scores = {}, {}
-    for results in (vector_search(question, CANDIDATES), keyword_search(question, CANDIDATES)):
+    # Both legs filter by user; hybrid and rerank only ever see what these return.
+    for results in (vector_search(question, CANDIDATES, user), keyword_search(question, CANDIDATES, user)):
         for rank, chunk in enumerate(results, 1):
             chunks.setdefault(chunk.pk, chunk)
             scores[chunk.pk] = scores.get(chunk.pk, 0) + 1 / (RRF_K + rank)
@@ -96,6 +112,6 @@ def rerank(question, chunks, k=5):
     return sorted(chunks, key=lambda c: c.rerank_score, reverse=True)[:k]
 
 
-def reranked_search(question, k=5):
+def reranked_search(question, k=5, user=None):
     """Hybrid search for RERANK_CANDIDATES candidates, then rerank them down to k."""
-    return rerank(question, hybrid_search(question, RERANK_CANDIDATES), k)
+    return rerank(question, hybrid_search(question, RERANK_CANDIDATES, user), k)
