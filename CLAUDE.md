@@ -119,9 +119,23 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   Measured: RRF score can't be thresholded (rank-only); top vector distance on-topic 0.30–0.42,
   near-miss off-topic ~0.45, nonsense 0.66 → only a coarse gate (>0.55) is safe; reranker is
   the real fix (candidate for step 9). Implemented by Claude on request.
+- [x] Step 8 — API + UI + Docker. `laws/views.py`: `POST /api/ask` {question, k} → {answer,
+  no_answer, sources[n, cited, law, section, absatz, title, content, url]} (plain JsonResponse,
+  csrf_exempt for the prototype); `official_url()` → gesetze-im-internet.de/<slug>/__626.html or
+  art_1.html, else law index. `frontend/`: Vite + React 19 + TS; `[n]` in the answer = buttons
+  that open/highlight source n; sources list with "zitiert" badge, full text, official link;
+  no-answer styled orange. Vite proxies /api (API_URL env) → no CORS. Docker: backend + frontend
+  containers added (see How to run); LM Studio stays on the host. Finding for step 9: "Wie viele
+  Urlaubstage … mindestens?" misses BUrlG § 3 → model says NO_ANSWER (retrieval miss).
 
 ## How to run
-- `docker compose up -d`
+- **Everything in Docker (step 8+):** start LM Studio + load the model, then
+  `docker compose up --build` → http://localhost:5173 (Django on :8000). db, backend
+  (Django + CPU torch, bind-mounted code, host HF cache mounted), frontend (Vite dev server,
+  polling for file changes). The LLM is NOT in Docker: no AMD GPU in Docker on Windows → backend
+  calls LM Studio via host.docker.internal:${LLM_PORT}. Management commands:
+  `docker compose exec backend python manage.py <cmd>`.
+- Local (without backend/frontend containers): `docker compose up -d db`, then:
 - `.venv/bin/python backend/manage.py migrate`
 - `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py chunk_laws` (optionally pass slugs)
@@ -134,4 +148,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 8 — Django API + React UI (started)
+Step 9 — evaluation (started)

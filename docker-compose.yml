@@ -1,3 +1,6 @@
+# docker compose up --build   -> http://localhost:5173
+# The LLM is NOT in here: LM Studio runs on the host (AMD GPU isn't usable inside Docker on
+# Windows), reached via host.docker.internal. Start LM Studio + load the model first.
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -13,6 +16,40 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: .env
+    environment:
+      # Overrides of .env values that differ inside the Docker network.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      LLM_BASE_URL: http://host.docker.internal:${LLM_PORT:-1235}/v1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # already set on Docker Desktop; needed on Linux
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend  # live reload
+      - ~/.cache/huggingface:/root/.cache/huggingface  # reuse the downloaded bge-m3 (~2 GB)
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_URL: http://backend:8000
+      VITE_POLL: "1"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules  # keep the image's Linux node_modules, not the host's Windows ones
+    depends_on:
+      - backend
 
 volumes:
   pgdata:
