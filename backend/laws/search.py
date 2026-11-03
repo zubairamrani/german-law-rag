@@ -1,9 +1,10 @@
 import re
+from functools import cache
 
 from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from pgvector.django import CosineDistance
 
-from .embeddings import embed
+from .embeddings import chunk_text, embed
 from .models import Chunk
 
 
@@ -24,6 +25,10 @@ TS_CONFIG = "german"
 CANDIDATES = 50
 # RRF damping constant from the original paper; keeps rank 1 from dominating.
 RRF_K = 60
+# Cross-encoder from the same family as bge-m3 (multilingual, German works).
+RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
+# How many hybrid results the reranker re-scores. More = better recall, slower (CPU).
+RERANK_CANDIDATES = 30
 
 
 def keyword_search(question, k=5):
@@ -68,3 +73,29 @@ def hybrid_search(question, k=5):
     for pk in top:
         chunks[pk].rrf_score = scores[pk]
     return [chunks[pk] for pk in top]
+
+
+@cache
+def get_reranker():
+    from sentence_transformers import CrossEncoder  # lazy: torch is slow to import
+
+    # max_length 512 tokens covers the median chunk; still ~25 s for 30 candidates on CPU.
+    return CrossEncoder(RERANK_MODEL, max_length=512)
+
+
+def rerank(question, chunks, k=5):
+    """A cross-encoder re-scores each (question, chunk) pair; returns the top k, best first.
+
+    Sets `rerank_score` (0..1, higher = better). Unlike RRF or cosine distance, this score judges
+    the pair directly, so it's comparable across questions (usable as an "is anything relevant?"
+    threshold).
+    """
+    scores = get_reranker().predict([(question, chunk_text(chunk)) for chunk in chunks])
+    for chunk, score in zip(chunks, scores):
+        chunk.rerank_score = float(score)
+    return sorted(chunks, key=lambda c: c.rerank_score, reverse=True)[:k]
+
+
+def reranked_search(question, k=5):
+    """Hybrid search for RERANK_CANDIDATES candidates, then rerank them down to k."""
+    return rerank(question, hybrid_search(question, RERANK_CANDIDATES), k)

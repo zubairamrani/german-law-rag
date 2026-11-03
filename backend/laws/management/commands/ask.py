@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 
 from laws.answer import answer, build_messages
-from laws.search import hybrid_search
+from laws.search import reranked_search
 
 
 class Command(BaseCommand):
@@ -15,7 +15,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, question, k, think, show_prompt, **options):
         if show_prompt:
-            for message in build_messages(question, hybrid_search(question, k)):
+            for message in build_messages(question, reranked_search(question, k)):
                 self.stdout.write(f"===== {message['role']}\n{message['content']}\n")
             return
 
@@ -24,5 +24,8 @@ class Command(BaseCommand):
         self.stdout.write("Quellen:")
         for i, chunk in enumerate(result.sources, 1):
             marker = "*" if chunk in result.cited else " "
-            self.stdout.write(f" {marker}[{i}] {chunk} — {chunk.title}")
-        self.stdout.write("(* = in der Antwort zitiert)")
+            self.stdout.write(f" {marker}[{i}] {chunk.rerank_score:.3f} {chunk} — {chunk.title}")
+        self.stdout.write("(* = in der Antwort zitiert, Zahl = Rerank-Score)")
+        gate = "gestoppt vor dem LLM" if result.gated else "LLM aufgerufen"
+        timings = ", ".join(f"{stage} {sec:.1f}s" for stage, sec in result.timings.items())
+        self.stdout.write(f"Relevanz-Gate: {gate} | {timings}")

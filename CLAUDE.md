@@ -127,6 +127,19 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   no-answer styled orange. Vite proxies /api (API_URL env) → no CORS. Docker: backend + frontend
   containers added (see How to run); LM Studio stays on the host. Finding for step 9: "Wie viele
   Urlaubstage … mindestens?" misses BUrlG § 3 → model says NO_ANSWER (retrieval miss).
+- [x] Step 9 — Evaluation + reranker. `laws/eval_questions.py`: 18 questions (legal wording,
+  citations, everyday language) with gold (law, section); hit on § level. Command
+  `evaluate [--modes ...]`: first-hit rank per question/mode + hit@1/3/5, MRR. Results (hit@5 /
+  MRR): vector 72%/0.61, keyword 39%/0.21, **hybrid 44%/0.31 (worse than vector: equal-weight RRF
+  lets keyword noise push out good hits)**, rerank 83%/0.62. All modes miss § 195 BGB, AGG § 7;
+  Notwehr only vector. Reranker: `search.rerank()` / `reranked_search()` with CrossEncoder
+  `BAAI/bge-reranker-v2-m3` (max_length 512) over 30 hybrid candidates; ~25 s/question on CPU.
+  Scores are calibrated (on-topic 0.72–0.92, off-topic ≤0.02) → `answer()` now: hybrid 30 →
+  rerank 5 → gate (`RELEVANCE_THRESHOLD = 0.2`, below → NO_ANSWER without LLM) → LLM; Answer has
+  gated/timings/usage. API returns per-source `score` + `details`; UI "Details" toggle
+  (localStorage) shows scores, gate, pipeline, timings, tokens. ~50 s per answer (rerank + LLM).
+  Open: LLM sometimes writes Markdown (UI shows raw **); fix hybrid weighting; threshold from
+  only 8 questions. Implemented by Claude on request.
 
 ## How to run
 - **Everything in Docker (step 8+):** start LM Studio + load the model, then
@@ -148,4 +161,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 9 — evaluation (started)
+Step 10 — access control by matter (started)

@@ -2,15 +2,20 @@
 
 import os
 import re
+import time
 from dataclasses import dataclass, field
 
 from openai import OpenAI
 
 from .embeddings import chunk_text
-from .search import hybrid_search
+from .search import RERANK_CANDIDATES, hybrid_search, rerank
 
 # Fixed sentence so code (and later the UI / eval) can detect "no answer" reliably.
 NO_ANSWER = "Die vorliegenden Quellen beantworten diese Frage nicht."
+
+# If the best reranked chunk scores below this, nothing relevant was found: answer NO_ANSWER
+# without calling the LLM. Measured: on-topic questions 0.72-0.92, off-topic 0.00-0.02.
+RELEVANCE_THRESHOLD = 0.2
 
 # Rules go in the system message: models treat it as higher priority than the user
 # message, which also carries the (untrusted) source texts.
@@ -33,6 +38,9 @@ class Answer:
     text: str
     sources: list  # all chunks given to the model, in prompt order ([1] = sources[0])
     cited: list = field(default_factory=list)  # the subset the answer actually cites
+    gated: bool = False  # True = relevance gate stopped it before the LLM call
+    timings: dict = field(default_factory=dict)  # seconds per stage
+    usage: dict = field(default_factory=dict)  # LLM token counts
 
     @property
     def is_no_answer(self):
@@ -65,7 +73,21 @@ def get_client():
 
 
 def answer(question, k=5, think=False):
-    chunks = hybrid_search(question, k)
+    timings = {}
+    start = time.perf_counter()
+    candidates = hybrid_search(question, RERANK_CANDIDATES)
+    timings["search"] = time.perf_counter() - start
+
+    start = time.perf_counter()
+    chunks = rerank(question, candidates, k)
+    timings["rerank"] = time.perf_counter() - start
+
+    # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't be
+    # talked out of it by the question.
+    if not chunks or chunks[0].rerank_score < RELEVANCE_THRESHOLD:
+        return Answer(text=NO_ANSWER, sources=chunks, gated=True, timings=timings)
+
+    start = time.perf_counter()
     response = get_client().chat.completions.create(
         model=os.environ["LLM_MODEL"],
         messages=build_messages(question, chunks),
@@ -75,5 +97,10 @@ def answer(question, k=5, think=False):
         reasoning_effort="minimal" if think else "none",
         timeout=900 if think else 120,
     )
+    timings["llm"] = time.perf_counter() - start
+
     text = response.choices[0].message.content.strip()
-    return Answer(text=text, sources=chunks, cited=cited_sources(text, chunks))
+    usage = {"prompt_tokens": response.usage.prompt_tokens, "completion_tokens": response.usage.completion_tokens}
+    return Answer(
+        text=text, sources=chunks, cited=cited_sources(text, chunks), timings=timings, usage=usage
+    )

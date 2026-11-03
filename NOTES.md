@@ -27,3 +27,6 @@
 
 ## Step 8 — API + UI
 - UI = trust layer: the backend returns structured sources (n, citation, text, official URL), the answer's [n] become links to them — checkable in one click; LLM writes numbers, code owns the mapping.
+
+## Step 9 — Evaluation + reranker
+- Eval (18 Qs, hit@5): vector 72%, keyword 39%, hybrid 44% (equal-weight RRF let keyword noise push out good hits), rerank 83%; cross-encoder scores are calibrated (on-topic ~0.8, off-topic ~0.01) → usable gate before the LLM, but ~25 s/question on CPU.

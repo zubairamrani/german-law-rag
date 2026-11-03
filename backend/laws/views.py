@@ -1,11 +1,13 @@
 import json
+import os
 import re
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .answer import answer
+from .answer import RELEVANCE_THRESHOLD, answer
+from .search import RERANK_CANDIDATES, RERANK_MODEL
 
 
 def official_url(chunk):
@@ -35,10 +37,21 @@ def ask(request):
         {
             "answer": result.text,
             "no_answer": result.is_no_answer,
+            # Debug info for the UI's "Details" toggle.
+            "details": {
+                "gated": result.gated,
+                "threshold": RELEVANCE_THRESHOLD,
+                "candidates": RERANK_CANDIDATES,
+                "reranker": RERANK_MODEL,
+                "llm": os.environ["LLM_MODEL"],
+                "timings": {stage: round(sec, 2) for stage, sec in result.timings.items()},
+                "usage": result.usage,
+            },
             "sources": [
                 {
                     "n": n,
                     "cited": chunk in result.cited,
+                    "score": round(chunk.rerank_score, 3),
                     "law": chunk.law.abbreviation,
                     "section": chunk.section,
                     "absatz": chunk.absatz,

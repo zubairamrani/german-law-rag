@@ -1,10 +1,10 @@
 from django.core.management.base import BaseCommand
 
-from laws.search import hybrid_search, keyword_search, vector_search
+from laws.search import hybrid_search, keyword_search, reranked_search, vector_search
 
-SEARCHES = {"vector": vector_search, "keyword": keyword_search, "hybrid": hybrid_search}
+SEARCHES = {"vector": vector_search, "keyword": keyword_search, "hybrid": hybrid_search, "rerank": reranked_search}
 # The attribute each search annotates its score on.
-SCORE_ATTR = {"vector": "distance", "keyword": "rank", "hybrid": "rrf_score"}
+SCORE_ATTR = {"vector": "distance", "keyword": "rank", "hybrid": "rrf_score", "rerank": "rerank_score"}
 
 
 class Command(BaseCommand):
