@@ -156,6 +156,15 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   picker, scope line, documents panel (locked matters), demo buttons, timer, **bold**. Gate 0.2
   too strict for client docs ("Warum wurde Jonas Weber gekündigt?" = 0.111). HNSW + narrow
   filter would need iterative scans (not built). Implemented by Claude on request.
+- [x] Gate zones (after step 10). One threshold can't separate: everyday-language questions the
+  data answers score 0.05–0.2, near misses (Mindestlohn 0.018, Falschparken 0.049) as high.
+  Now 3 zones on the top rerank score: < `STOP_THRESHOLD` 0.02 → NO_ANSWER without LLM;
+  < `CONFIDENT_THRESHOLD` 0.5 → LLM called, `confidence="low"`, UI warns "Unsichere
+  Quellenlage"; else high. Prompt NO_ANSWER rule = second line of defence. Chose 0.02 over 0.05
+  (perfect on the set but margin 0.049 vs 0.055) because wrongly stopping an answerable question
+  is worse than 13 s of LLM. `evaluate --gate` (~15 min): 22 answerable (incl. 4
+  CLIENT_QUESTIONS as alice) vs 11 UNANSWERABLE, sorted table + threshold sweep; at 0.02: 1/22
+  stopped, 1/11 reach LLM. Low-zone top hits are mostly the wrong § → next: query rewriting.
 
 ## How to run
 - **Everything in Docker (step 8+):** start LM Studio + load the model, then
@@ -180,4 +189,4 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-All 10 steps done — frontend demo polish in progress
+All 10 steps done. Next candidate: query rewriting for everyday language (measure with evaluate + evaluate --gate)

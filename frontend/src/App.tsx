@@ -159,6 +159,12 @@ export default function App() {
 
           {result && (
             <>
+              {result.details.confidence === 'low' && !result.no_answer && (
+                <p className="uncertain">
+                  ⚠ Unsichere Quellenlage: Die gefundenen Quellen passen nur schwach zur Frage. Zitate besonders
+                  sorgfältig prüfen.
+                </p>
+              )}
               <section className={result.no_answer ? 'answer no-answer' : 'answer'}>
                 <AnswerText text={result.answer} onCite={showSource} />
               </section>
@@ -240,6 +246,12 @@ function SourceItem({
   )
 }
 
+const CONFIDENCE_LABEL: Record<Details['confidence'], string> = {
+  none: 'gestoppt, LLM nicht aufgerufen',
+  low: 'unsicher, LLM aufgerufen',
+  high: 'sicher, LLM aufgerufen',
+}
+
 /** What happened behind the answer: gate decision, models, time per stage, tokens. */
 function DetailsPanel({ details: d, topScore }: { details: Details; topScore?: number }) {
   const total = Object.values(d.timings).reduce((a, b) => a + b, 0)
@@ -248,12 +260,12 @@ function DetailsPanel({ details: d, topScore }: { details: Details; topScore?: n
       <dl>
         <dt>Relevanz-Gate</dt>
         <dd>
-          {d.gated ? 'gestoppt – LLM nicht aufgerufen' : 'bestanden – LLM aufgerufen'} (bester Score{' '}
-          {topScore?.toFixed(3) ?? '–'}, Schwelle {d.threshold})
+          {CONFIDENCE_LABEL[d.confidence]} – bester Score {topScore?.toFixed(3) ?? '–'} (Stopp unter{' '}
+          {d.stop_threshold}, sicher ab {d.confident_threshold})
         </dd>
         <dt>Pipeline</dt>
         <dd>
-          Hybrid-Suche ({d.candidates} Kandidaten) → {d.reranker} → {d.gated ? 'Gate' : d.llm}
+          Hybrid-Suche ({d.candidates} Kandidaten) → {d.reranker} → {d.confidence === 'none' ? 'Gate' : d.llm}
         </dd>
         <dt>Zeit</dt>
         <dd>

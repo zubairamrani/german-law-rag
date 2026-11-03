@@ -15,7 +15,7 @@ export const EXAMPLES: Example[] = [
   {
     label: 'Alltagssprache',
     question: 'Muss mein Chef mir schriftlich kündigen oder reicht eine WhatsApp?',
-    shows: 'Frage ohne Gesetzesvokabular – findet trotzdem § 623 BGB (Schriftform).',
+    shows: 'Frage ohne Gesetzesvokabular: niedriger Score (~0.11) → LLM wird gefragt, aber als „unsichere Quellenlage" markiert.',
   },
   {
     label: 'Außerhalb der Quellen',

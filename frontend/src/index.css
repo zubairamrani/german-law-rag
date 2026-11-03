@@ -107,3 +107,7 @@ form button:disabled { opacity: 0.5; cursor: default; }
 .doc { margin-top: 6px; }
 .doc summary { font-weight: 600; }
 .doc p { margin: 6px 0 0 12px; white-space: pre-wrap; }
+.uncertain {
+  margin: 24px 0 -16px; padding: 8px 12px; font-size: 0.9em;
+  background: var(--warn-soft); border-radius: 8px;
+}

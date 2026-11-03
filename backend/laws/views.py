@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .answer import RELEVANCE_THRESHOLD, answer
+from .answer import CONFIDENT_THRESHOLD, STOP_THRESHOLD, answer
 from .demo_matters import MATTERS
 from .models import Law, Matter
 from .search import RERANK_CANDIDATES, RERANK_MODEL
@@ -89,8 +89,9 @@ def ask(request):
             "no_answer": result.is_no_answer,
             # Debug info for the UI's "Details" toggle.
             "details": {
-                "gated": result.gated,
-                "threshold": RELEVANCE_THRESHOLD,
+                "confidence": result.confidence,
+                "stop_threshold": STOP_THRESHOLD,
+                "confident_threshold": CONFIDENT_THRESHOLD,
                 "candidates": RERANK_CANDIDATES,
                 "reranker": RERANK_MODEL,
                 "llm": os.environ["LLM_MODEL"],

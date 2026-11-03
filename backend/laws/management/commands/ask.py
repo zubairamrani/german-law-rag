@@ -30,6 +30,8 @@ class Command(BaseCommand):
             marker = "*" if chunk in result.cited else " "
             self.stdout.write(f" {marker}[{i}] {chunk.rerank_score:.3f} {chunk} — {chunk.title}")
         self.stdout.write("(* = in der Antwort zitiert, Zahl = Rerank-Score)")
-        gate = "gestoppt vor dem LLM" if result.gated else "LLM aufgerufen"
+        gate = {"none": "gestoppt vor dem LLM", "low": "LLM aufgerufen, unsichere Quellenlage", "high": "LLM aufgerufen"}[
+            result.confidence
+        ]
         timings = ", ".join(f"{stage} {sec:.1f}s" for stage, sec in result.timings.items())
         self.stdout.write(f"Relevanz-Gate: {gate} | {timings}")

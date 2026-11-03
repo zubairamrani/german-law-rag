@@ -33,3 +33,4 @@
 
 ## Step 10 — Access control
 - Access control = metadata filter (chunk.matter) in SQL WHERE before ranking, one choke point (visible_chunks), user from session, deny by default; prompt rules aren't security. Proof = tests on retrieval AND prompt, each with a positive control, verified by breaking the filter on purpose.
+- Gate: rerank scores of answerable everyday-language questions overlap with near-miss off-topic ones, so one cut-off can't work → 3 zones (stop / uncertain → LLM + warning / confident); set the stop line low because a wrong "don't know" costs a lawyer more than 13 s of LLM. Choose thresholds from a sweep (`evaluate --gate`), not by trial in the UI.

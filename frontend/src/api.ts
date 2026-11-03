@@ -12,8 +12,9 @@ export type Source = {
 }
 
 export type Details = {
-  gated: boolean // true = relevance gate answered without calling the LLM
-  threshold: number
+  confidence: 'none' | 'low' | 'high' // none = stopped before the LLM; low = uncertain sources
+  stop_threshold: number
+  confident_threshold: number
   candidates: number
   reranker: string
   llm: string

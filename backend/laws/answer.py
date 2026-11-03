@@ -13,9 +13,15 @@ from .search import RERANK_CANDIDATES, hybrid_search, rerank
 # Fixed sentence so code (and later the UI / eval) can detect "no answer" reliably.
 NO_ANSWER = "Die vorliegenden Quellen beantworten diese Frage nicht."
 
-# If the best reranked chunk scores below this, nothing relevant was found: answer NO_ANSWER
-# without calling the LLM. Measured: on-topic questions 0.72-0.92, off-topic 0.00-0.02.
-RELEVANCE_THRESHOLD = 0.01
+# Three zones on the best rerank score (measure with `manage.py evaluate --gate`):
+#   < STOP_THRESHOLD       -> clearly nothing relevant: NO_ANSWER without calling the LLM
+#   < CONFIDENT_THRESHOLD  -> uncertain: call the LLM (its NO_ANSWER rule decides), flag it in the UI
+#   otherwise              -> confident
+# One cut-off can't work: everyday-language questions the data does answer score 0.05-0.2, while
+# near misses (minimum wage 0.018, parking fine 0.049) score about as high. So the gate only stops
+# obvious nonsense, and the prompt's NO_ANSWER rule is the second line of defence.
+STOP_THRESHOLD = 0.02
+CONFIDENT_THRESHOLD = 0.5
 
 # Rules go in the system message: models treat it as higher priority than the user
 # message, which also carries the (untrusted) source texts.
@@ -38,13 +44,17 @@ class Answer:
     text: str
     sources: list  # all chunks given to the model, in prompt order ([1] = sources[0])
     cited: list = field(default_factory=list)  # the subset the answer actually cites
-    gated: bool = False  # True = relevance gate stopped it before the LLM call
+    confidence: str = "high"  # "none" (stopped before the LLM), "low" or "high"; see the zones above
     timings: dict = field(default_factory=dict)  # seconds per stage
     usage: dict = field(default_factory=dict)  # LLM token counts
 
     @property
     def is_no_answer(self):
         return NO_ANSWER in self.text
+
+    @property
+    def gated(self):
+        return self.confidence == "none"
 
 
 def build_context(chunks):
@@ -85,8 +95,10 @@ def answer(question, k=5, think=False, user=None):
 
     # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't be
     # talked out of it by the question.
-    if not chunks or chunks[0].rerank_score < RELEVANCE_THRESHOLD:
-        return Answer(text=NO_ANSWER, sources=chunks, gated=True, timings=timings)
+    top = chunks[0].rerank_score if chunks else 0.0
+    if top < STOP_THRESHOLD:
+        return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
+    confidence = "high" if top >= CONFIDENT_THRESHOLD else "low"
 
     start = time.perf_counter()
     response = get_client().chat.completions.create(
@@ -103,5 +115,10 @@ def answer(question, k=5, think=False, user=None):
     text = response.choices[0].message.content.strip()
     usage = {"prompt_tokens": response.usage.prompt_tokens, "completion_tokens": response.usage.completion_tokens}
     return Answer(
-        text=text, sources=chunks, cited=cited_sources(text, chunks), timings=timings, usage=usage
+        text=text,
+        sources=chunks,
+        cited=cited_sources(text, chunks),
+        confidence=confidence,
+        timings=timings,
+        usage=usage,
     )
