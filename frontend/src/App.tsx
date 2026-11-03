@@ -22,6 +22,7 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0)
   const [active, setActive] = useState<number | null>(null)
   const [showDetails, setShowDetails] = useState(() => readFlag('showDetails'))
+  const [useReranker, setUseReranker] = useState(() => readFlag('useReranker', true))
   const [me, setMe] = useState<Me | null>(null)
   const [docs, setDocs] = useState<Documents | null>(null)
   const [example, setExample] = useState<Example | null>(null)
@@ -53,6 +54,11 @@ export default function App() {
     writeFlag('showDetails', on)
   }
 
+  function toggleReranker(on: boolean) {
+    setUseReranker(on)
+    writeFlag('useReranker', on)
+  }
+
   async function switchUser(username: string) {
     setResult(null)
     setError('')
@@ -71,7 +77,7 @@ export default function App() {
     setResult(null)
     setActive(null)
     try {
-      setResult(await ask(q))
+      setResult(await ask(q, useReranker))
     } catch (err) {
       showError(err)
     } finally {
@@ -108,6 +114,15 @@ export default function App() {
               </select>
             </label>
           )}
+          <label className="toggle" title="Aus: schneller (~25 s weniger auf CPU), aber schlechteres Ranking und kein Relevanz-Gate.">
+            <input
+              type="checkbox"
+              checked={useReranker}
+              disabled={loading}
+              onChange={(e) => toggleReranker(e.target.checked)}
+            />
+            Reranker
+          </label>
           <label className="toggle">
             <input type="checkbox" checked={showDetails} onChange={(e) => toggleDetails(e.target.checked)} />
             Details
@@ -154,7 +169,12 @@ export default function App() {
             <button disabled={loading || !question.trim()}>{loading ? 'Suche …' : 'Fragen'}</button>
           </form>
 
-          {loading && <p className="muted">Hybrid-Suche → Reranker → LLM … {elapsed} s (lokal ca. 30–60 s)</p>}
+          {loading && (
+            <p className="muted">
+              {useReranker ? 'Hybrid-Suche → Reranker → LLM' : 'Hybrid-Suche → LLM'} … {elapsed} s (lokal ca.{' '}
+              {useReranker ? '30–60' : '15–30'} s)
+            </p>
+          )}
           {error && <p className="error">Fehler: {error}</p>}
 
           {result && (
@@ -227,7 +247,7 @@ function SourceItem({
     <li id={`source-${s.n}`} className={active ? 'active' : ''}>
       <div className="source-head" onClick={onToggle}>
         <span className="num">[{s.n}]</span>
-        {showScore && <span className="score">{s.score.toFixed(3)}</span>}
+        {showScore && s.score !== null && <span className="score">{s.score.toFixed(3)}</span>}
         <strong>{label}</strong> {s.title}
         {s.matter && <span className="badge matter">Mandat {s.matter}</span>}
         {s.cited && <span className="badge">zitiert</span>}
@@ -250,22 +270,31 @@ const CONFIDENCE_LABEL: Record<Details['confidence'], string> = {
   none: 'gestoppt, LLM nicht aufgerufen',
   low: 'unsicher, LLM aufgerufen',
   high: 'sicher, LLM aufgerufen',
+  unknown: 'aus – ohne Reranker gibt es keinen kalibrierten Score, nur die NO_ANSWER-Regel im Prompt schützt',
 }
 
 /** What happened behind the answer: gate decision, models, time per stage, tokens. */
-function DetailsPanel({ details: d, topScore }: { details: Details; topScore?: number }) {
+function DetailsPanel({ details: d, topScore }: { details: Details; topScore?: number | null }) {
   const total = Object.values(d.timings).reduce((a, b) => a + b, 0)
   return (
     <section className="details">
       <dl>
         <dt>Relevanz-Gate</dt>
         <dd>
-          {CONFIDENCE_LABEL[d.confidence]} – bester Score {topScore?.toFixed(3) ?? '–'} (Stopp unter{' '}
-          {d.stop_threshold}, sicher ab {d.confident_threshold})
+          {CONFIDENCE_LABEL[d.confidence]}
+          {d.reranker && (
+            <>
+              {' '}
+              – bester Score {topScore?.toFixed(3) ?? '–'} (Stopp unter {d.stop_threshold}, sicher ab{' '}
+              {d.confident_threshold})
+            </>
+          )}
         </dd>
         <dt>Pipeline</dt>
         <dd>
-          Hybrid-Suche ({d.candidates} Kandidaten) → {d.reranker} → {d.confidence === 'none' ? 'Gate' : d.llm}
+          Hybrid-Suche ({d.candidates} {d.reranker ? 'Kandidaten' : 'Quellen'}) →{' '}
+          {d.reranker ? `${d.reranker} → ` : ''}
+          {d.confidence === 'none' ? 'Gate' : d.llm}
         </dd>
         <dt>Zeit</dt>
         <dd>
@@ -288,11 +317,12 @@ function DetailsPanel({ details: d, topScore }: { details: Details; topScore?: n
 }
 
 // localStorage can throw (private mode, blocked storage); the toggle then just isn't remembered.
-function readFlag(key: string): boolean {
+function readFlag(key: string, fallback = false): boolean {
   try {
-    return localStorage.getItem(key) === '1'
+    const value = localStorage.getItem(key)
+    return value === null ? fallback : value === '1'
   } catch {
-    return false
+    return fallback
   }
 }
 

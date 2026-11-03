@@ -44,7 +44,9 @@ class Answer:
     text: str
     sources: list  # all chunks given to the model, in prompt order ([1] = sources[0])
     cited: list = field(default_factory=list)  # the subset the answer actually cites
-    confidence: str = "high"  # "none" (stopped before the LLM), "low" or "high"; see the zones above
+    # "none" (stopped before the LLM), "low" or "high" (see the zones above); "unknown" without
+    # the reranker, because RRF scores can't be thresholded.
+    confidence: str = "high"
     timings: dict = field(default_factory=dict)  # seconds per stage
     usage: dict = field(default_factory=dict)  # LLM token counts
 
@@ -82,23 +84,33 @@ def get_client():
     return OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"], timeout=120, max_retries=0)
 
 
-def answer(question, k=5, think=False, user=None):
-    """user decides which matters' documents may be retrieved (see search.visible_chunks)."""
+def answer(question, k=5, think=False, user=None, use_reranker=True):
+    """user decides which matters' documents may be retrieved (see search.visible_chunks).
+
+    use_reranker=False: hybrid top k go straight to the LLM. ~25 s faster on CPU, but worse
+    ranking (step 9: hit@5 44% vs 83%) and no relevance gate.
+    """
     timings = {}
     start = time.perf_counter()
-    candidates = hybrid_search(question, RERANK_CANDIDATES, user)
+    candidates = hybrid_search(question, RERANK_CANDIDATES if use_reranker else k, user)
     timings["search"] = time.perf_counter() - start
 
-    start = time.perf_counter()
-    chunks = rerank(question, candidates, k)
-    timings["rerank"] = time.perf_counter() - start
+    if use_reranker:
+        start = time.perf_counter()
+        chunks = rerank(question, candidates, k)
+        timings["rerank"] = time.perf_counter() - start
 
-    # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't be
-    # talked out of it by the question.
-    top = chunks[0].rerank_score if chunks else 0.0
-    if top < STOP_THRESHOLD:
-        return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
-    confidence = "high" if top >= CONFIDENT_THRESHOLD else "low"
+        # Relevance gate: decided in code, not by the model. Saves the LLM call (~13 s) and can't
+        # be talked out of it by the question.
+        top = chunks[0].rerank_score if chunks else 0.0
+        if top < STOP_THRESHOLD:
+            return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
+        confidence = "high" if top >= CONFIDENT_THRESHOLD else "low"
+    else:
+        # No calibrated score, so no gate: only the prompt's NO_ANSWER rule protects.
+        chunks, confidence = candidates, "unknown"
+        if not chunks:
+            return Answer(text=NO_ANSWER, sources=chunks, confidence="none", timings=timings)
 
     start = time.perf_counter()
     response = get_client().chat.completions.create(

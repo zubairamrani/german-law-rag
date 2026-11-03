@@ -29,6 +29,9 @@ services:
       LLM_BASE_URL: http://host.docker.internal:${LLM_PORT:-1235}/v1
     extra_hosts:
       - "host.docker.internal:host-gateway"  # already set on Docker Desktop; needed on Linux
+    # Django's auto-reload can abort the process while torch threads run ("terminate called
+    # without an active exception"); restart instead of staying down.
+    restart: unless-stopped
     ports:
       - "8000:8000"
     volumes:

@@ -81,8 +81,9 @@ def ask(request):
     if not question.strip():
         return JsonResponse({"error": "Empty question"}, status=400)
 
+    use_reranker = body.get("rerank", True) is not False
     # The visible matters come from the session's user, never from the request body.
-    result = answer(question.strip(), k=int(body.get("k", 5)), user=request.user)
+    result = answer(question.strip(), k=int(body.get("k", 5)), user=request.user, use_reranker=use_reranker)
     return JsonResponse(
         {
             "answer": result.text,
@@ -92,8 +93,8 @@ def ask(request):
                 "confidence": result.confidence,
                 "stop_threshold": STOP_THRESHOLD,
                 "confident_threshold": CONFIDENT_THRESHOLD,
-                "candidates": RERANK_CANDIDATES,
-                "reranker": RERANK_MODEL,
+                "candidates": RERANK_CANDIDATES if use_reranker else len(result.sources),
+                "reranker": RERANK_MODEL if use_reranker else None,
                 "llm": os.environ["LLM_MODEL"],
                 "timings": {stage: round(sec, 2) for stage, sec in result.timings.items()},
                 "usage": result.usage,
@@ -102,7 +103,8 @@ def ask(request):
                 {
                     "n": n,
                     "cited": chunk in result.cited,
-                    "score": round(chunk.rerank_score, 3),
+                    # Rerank score; None without the reranker (RRF scores mean nothing to a reader).
+                    "score": round(chunk.rerank_score, 3) if use_reranker else None,
                     "law": chunk.law.abbreviation,
                     "section": chunk.section,
                     "absatz": chunk.absatz,

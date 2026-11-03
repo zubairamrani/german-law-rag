@@ -1,7 +1,7 @@
 export type Source = {
   n: number
   cited: boolean
-  score: number // reranker relevance, 0..1
+  score: number | null // reranker relevance 0..1; null if the reranker was off
   law: string
   section: string
   absatz: string
@@ -12,11 +12,12 @@ export type Source = {
 }
 
 export type Details = {
-  confidence: 'none' | 'low' | 'high' // none = stopped before the LLM; low = uncertain sources
+  // none = stopped before the LLM; low = uncertain sources; unknown = reranker off, no gate
+  confidence: 'none' | 'low' | 'high' | 'unknown'
   stop_threshold: number
   confident_threshold: number
   candidates: number
-  reranker: string
+  reranker: string | null // null = reranker off
   llm: string
   timings: Record<string, number> // seconds per stage: search, rerank, llm
   usage: { prompt_tokens?: number; completion_tokens?: number }
@@ -68,5 +69,5 @@ async function request<T>(url: string, body?: object): Promise<T> {
 export const getMe = () => request<Me>('/api/me')
 export const login = (username: string) => request<Me>('/api/login', { username, password: DEMO_PASSWORD })
 export const logout = () => request<Me>('/api/logout', {})
-export const ask = (question: string) => request<AskResponse>('/api/ask', { question })
+export const ask = (question: string, rerank: boolean) => request<AskResponse>('/api/ask', { question, rerank })
 export const getDocuments = () => request<Documents>('/api/documents')

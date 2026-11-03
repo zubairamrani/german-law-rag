@@ -165,6 +165,13 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   is worse than 13 s of LLM. `evaluate --gate` (~15 min): 22 answerable (incl. 4
   CLIENT_QUESTIONS as alice) vs 11 UNANSWERABLE, sorted table + threshold sweep; at 0.02: 1/22
   stopped, 1/11 reach LLM. Low-zone top hits are mostly the wrong § → next: query rewriting.
+- [x] Reranker toggle. `answer(..., use_reranker=True)`; off → hybrid top k straight to the LLM,
+  `confidence="unknown"`, no gate (RRF can't be thresholded). API `{"rerank": bool}`, sources
+  `score: null` when off; `ask --no-rerank`; UI checkbox "Reranker" (localStorage, default on).
+  "§ 626 BGB": on ~35 s, all sources on topic; off 15 s, 3 of 5 sources junk, same answer.
+  Leak test for the no-reranker prompt path (7 tests). Backend container: `restart:
+  unless-stopped` because Django autoreload can abort with torch threads ("terminate called
+  without an active exception").
 
 ## How to run
 - **Everything in Docker (step 8+):** start LM Studio + load the model, then

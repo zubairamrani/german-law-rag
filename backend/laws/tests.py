@@ -127,3 +127,16 @@ class EthicalWallTests(TestCase):
         body = json.dumps(self.client.get("/api/documents").json(), ensure_ascii=False)
         self.assertIn("Personalabbau", body)  # control: bob sees his memo
         self.assertNotIn("Gesprächsnotiz Weber", body)
+
+    def test_prompt_without_reranker_never_contains_other_matters(self):
+        """Reranker off is a second path to the prompt, so it needs the same proof."""
+        question = "Warum wurde Jonas Weber wegen der Backwaren gekündigt?"
+        client, create = fake_llm()
+        with mock.patch("laws.answer.get_client", return_value=client):
+            self.assertEqual(answer(question, k=10, user=self.alice, use_reranker=False).confidence, "unknown")
+            alice_prompt = str(create.call_args.kwargs["messages"])
+            answer(question, k=10, user=self.bob, use_reranker=False)
+            bob_prompt = str(create.call_args.kwargs["messages"])
+        self.assertNotIn("Memo Restrukturierung", alice_prompt)
+        self.assertIn("Gesprächsnotiz Weber", alice_prompt)  # control
+        self.assertIn("Memo Restrukturierung", bob_prompt)  # control
