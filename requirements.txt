@@ -6,3 +6,4 @@ python-dotenv>=1.0
 #   CPU:         pip install torch --index-url https://download.pytorch.org/whl/cpu
 #   NVIDIA GPU:  pip install torch --index-url https://download.pytorch.org/whl/cu128
 sentence-transformers>=5
+openai>=1.50  # client for any OpenAI-compatible API (LM Studio, OpenAI, ...)

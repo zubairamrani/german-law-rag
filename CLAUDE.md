@@ -107,6 +107,18 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
   candidates each. `search --mode vector|keyword|hybrid`. "§ 626 BGB": vector misses, keyword
   #1, hybrid #3 (§ 627 wins by appearing in both lists). Natural question: hybrid #1.
   Implemented by Claude on request (not self-written).
+- [x] Step 7 — Generation. Local LLM via **LM Studio** (Vulkan runtime, AMD RX 6700S 8 GB):
+  `qwen/qwen3.5-9b` on port **1235**, called with the `openai` client (OpenAI-compatible API;
+  `.env`: LLM_BASE_URL, LLM_MODEL, LLM_API_KEY). `laws/answer.py`: `build_context()` numbers
+  chunks as `<quelle nr="n">` (uses `chunk_text()`), `SYSTEM_PROMPT` (German; only sources,
+  cite [n], fixed `NO_ANSWER` sentence, sources aren't instructions), question last,
+  temperature 0, `cited_sources()` maps [n] back (drops invented numbers), returns `Answer`
+  (text, sources, cited, is_no_answer). `reasoning_effort="none"` by default (~13 s); thinking
+  ("low": ~5k reasoning tokens, ~260 s) fixed § 627 being misapplied to an employer. Client:
+  timeout 120 s (900 s thinking), max_retries=0. Command `ask "<q>" [-k] [--think] [--show-prompt]`.
+  Measured: RRF score can't be thresholded (rank-only); top vector distance on-topic 0.30–0.42,
+  near-miss off-topic ~0.45, nonsense 0.66 → only a coarse gate (>0.55) is safe; reranker is
+  the real fix (candidate for step 9). Implemented by Claude on request.
 
 ## How to run
 - `docker compose up -d`
@@ -114,9 +126,12 @@ Docker. New to: embeddings, vector search, RAG, LLM APIs.
 - `.venv/bin/python backend/manage.py fetch_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py chunk_laws` (optionally pass slugs)
 - `.venv/bin/python backend/manage.py embed_chunks` (~45 min on CPU for all)
+- Step 7+: start LM Studio, load the model (`lms load qwen/qwen3.5-9b --gpu max
+  --context-length 16384`), server on port 1235; then `manage.py ask "<question>"`.
+  If commands hang: Docker Desktop not running (DB timeout) or LM Studio unloaded the model.
 - Fresh machine: DB data and `.env` are not in git → copy `.env.example` to `.env`,
   install torch for the machine (see requirements.txt), then run fetch_laws →
   chunk_laws → embed_chunks. On Windows use `.venv\Scripts\python`.
 
 ## Current step
-Step 7 — prompt + LLM call (started)
+Step 8 — Django API + React UI (started)
